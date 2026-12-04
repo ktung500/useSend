@@ -6,8 +6,10 @@ import {
   Campaign,
   Contact,
   EmailStatus,
+  Prisma,
   UnsubscribeReason,
 } from "@prisma/client";
+import { z } from "zod";
 import { EmailQueueService } from "./email-queue-service";
 import { Queue, Worker } from "bullmq";
 import { getRedis, BULL_PREFIX } from "../redis";
@@ -31,6 +33,28 @@ import {
 } from "../utils/contact-variable-replacement";
 import { updateContactSubscription } from "./contact-service";
 import { getCampaignUnsubscribeVariableValues } from "~/lib/constants/campaign";
+
+/**
+ * Fork: a campaign can go to part of its contact book. `audience` is contact properties that
+ * must all match, e.g. { platform: "ios", tier: "pro" }; null sends to the whole book.
+ * Values compare as strings, which is how the API stores contact properties.
+ */
+export const audienceSchema = z.record(z.string().min(1), z.string());
+
+export function campaignRecipients(campaign: {
+  contactBookId: string;
+  audience?: unknown;
+}): Prisma.ContactWhereInput {
+  // Throws on a malformed audience, so a bad filter never widens to the whole book.
+  const audience = audienceSchema.parse(campaign.audience ?? {});
+  return {
+    contactBookId: campaign.contactBookId,
+    subscribed: true,
+    AND: Object.entries(audience).map(([prop, value]) => ({
+      properties: { path: [prop], equals: value },
+    })),
+  };
+}
 
 const CAMPAIGN_UNSUB_PLACEHOLDER_TOKENS = [
   "{{unsend_unsubscribe_url}}",
@@ -178,6 +202,7 @@ export async function createCampaignFromApi({
   cc,
   bcc,
   batchSize,
+  audience,
 }: {
   teamId: number;
   apiKeyId?: number;
@@ -192,6 +217,7 @@ export async function createCampaignFromApi({
   cc?: string | string[];
   bcc?: string | string[];
   batchSize?: number;
+  audience?: Record<string, string>;
 }) {
   if (!content && !html) {
     throw new UnsendApiError({
@@ -277,6 +303,7 @@ export async function createCampaignFromApi({
       teamId,
       domainId: domain.id,
       ...(typeof batchSize === "number" ? { batchSize } : {}),
+      ...(audience && Object.keys(audience).length > 0 ? { audience } : {}),
     },
   });
 
@@ -364,7 +391,7 @@ export async function sendCampaign(id: string) {
 
   // Count subscribed contacts for total, don't load all into memory
   const total = await db.contact.count({
-    where: { contactBookId: campaign.contactBookId, subscribed: true },
+    where: campaignRecipients({ ...campaign, contactBookId: campaign.contactBookId }),
   });
 
   // Mark as scheduled (or keep running if already running), set totals and scheduledAt if not set
@@ -445,7 +472,7 @@ export async function scheduleCampaign({
 
   // Count subscribed contacts for total
   const total = await db.contact.count({
-    where: { contactBookId: campaign.contactBookId, subscribed: true },
+    where: campaignRecipients({ ...campaign, contactBookId: campaign.contactBookId }),
   });
 
   if (total === 0) {
@@ -1096,10 +1123,10 @@ export class CampaignBatchService {
 
       const batchSize = campaign.batchSize ?? 500;
 
-      const where = {
+      const where = campaignRecipients({
+        ...campaign,
         contactBookId: campaign.contactBookId,
-        subscribed: true,
-      } as const;
+      });
       const pagination: any = {
         take: batchSize,
         orderBy: { id: "asc" as const },

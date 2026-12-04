@@ -48,6 +48,12 @@ export const campaignCreateSchema = z
         "Timestamp in ISO 8601 format or natural language (e.g., 'tomorrow 9am', 'next monday 10:30')"
       ),
     batchSize: z.number().int().min(1).max(100_000).optional(),
+    audience: z
+      .record(z.string().min(1), z.string())
+      .optional()
+      .describe(
+        "Send only to contacts whose properties all match, e.g. { \"platform\": \"ios\" }. Omit to send to the whole contact book."
+      ),
   })
   .refine(
     (data) => !!data.content || !!data.html,
