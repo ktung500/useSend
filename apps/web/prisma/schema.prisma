@@ -401,6 +401,8 @@ model Campaign {
   html               String?
   content            String?
   contactBookId      String?
+  /// Fork: { prop: value } contact properties that must all match; null sends to the whole book
+  audience           Json?
   scheduledAt        DateTime?
   total              Int            @default(0)
   sent               Int            @default(0)

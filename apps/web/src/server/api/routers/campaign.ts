@@ -253,6 +253,8 @@ export const campaignRouter = createTRPCRouter({
           teamId: team.id,
           domainId: campaign.domainId,
           contactBookId: campaign.contactBookId,
+          // A copy keeps its audience, so it can never go to the whole book by accident.
+          audience: campaign.audience ?? undefined,
         },
       });
 

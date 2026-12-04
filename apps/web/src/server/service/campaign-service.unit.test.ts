@@ -284,3 +284,44 @@ describe("campaign contact subscription changes", () => {
     });
   });
 });
+
+describe("campaignRecipients", () => {
+  it("sends to every subscribed contact in the book when there is no audience", async () => {
+    const { campaignRecipients } = await import(
+      "~/server/service/campaign-service"
+    );
+    expect(campaignRecipients({ contactBookId: "book", audience: null })).toEqual({
+      contactBookId: "book",
+      subscribed: true,
+      AND: [],
+    });
+  });
+
+  it("requires every audience property to match", async () => {
+    const { campaignRecipients } = await import(
+      "~/server/service/campaign-service"
+    );
+    expect(
+      campaignRecipients({
+        contactBookId: "book",
+        audience: { platform: "ios", tier: "pro" },
+      }),
+    ).toEqual({
+      contactBookId: "book",
+      subscribed: true,
+      AND: [
+        { properties: { path: ["platform"], equals: "ios" } },
+        { properties: { path: ["tier"], equals: "pro" } },
+      ],
+    });
+  });
+
+  it("refuses a malformed audience instead of sending to the whole book", async () => {
+    const { campaignRecipients } = await import(
+      "~/server/service/campaign-service"
+    );
+    expect(() =>
+      campaignRecipients({ contactBookId: "book", audience: ["ios"] }),
+    ).toThrow();
+  });
+});

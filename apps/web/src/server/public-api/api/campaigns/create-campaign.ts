@@ -55,6 +55,7 @@ function createCampaign(app: PublicAPIApp) {
       cc: body.cc,
       bcc: body.bcc,
       batchSize: body.batchSize,
+      audience: body.audience,
     });
 
     if (body.sendNow || body.scheduledAt) {
